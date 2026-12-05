@@ -19,7 +19,12 @@ const REMOTE_CHECK_TIMEOUT_MS = 3000;
 // "Research & Development" -> "research-and-development".
 export const normalizeShowName = (showName: string): string => {
   // Rebroadcasts share the original show's artwork, so drop the suffix first.
-  const nameWithoutRebroadcast = showName.replace(/\s*\(rebroadcast\)$/i, '');
+  // The suffix is either "(rebroadcast)" or "(rebroadcast of <air date>)", such
+  // as "(rebroadcast of Nov 4, 2026)", so match anything inside the parentheses.
+  const nameWithoutRebroadcast = showName.replace(
+    /\s*\(rebroadcast[^)]*\)$/i,
+    '',
+  );
 
   // `strict` removes punctuation (parentheses, "!", "+", apostrophes, ...) and
   // `lower` lowercases; slugify also transliterates accents to ASCII.

@@ -1,3 +1,5 @@
+import type { Track } from 'react-native-track-player';
+
 export enum Event {
   PlaybackState = 'playback-state',
   PlaybackProgressUpdated = 'playback-progress',
@@ -23,6 +25,7 @@ export enum Capability {
 }
 
 export enum State {
+  Buffering = 'BUFFERING',
   Playing = 'PLAYING',
   Stopped = 'STOPPED',
   Paused = 'PAUSED',
@@ -85,6 +88,13 @@ const TrackPlayer = {
     position = Math.max(0, Math.min(duration, sec));
     return Promise.resolve();
   }),
+  // relative seek: offsets from the current position, clamped like seekTo.
+  // Reads the internal position directly, so successive calls stack without a
+  // progress event in between (matching the native player).
+  seekBy: jest.fn(async (offsetSec: number) => {
+    position = Math.max(0, Math.min(duration, position + offsetSec));
+    return Promise.resolve();
+  }),
   play: jest.fn(async () => Promise.resolve()),
   pause: jest.fn(async () => Promise.resolve()),
   stop: jest.fn(async () => Promise.resolve()),
@@ -93,6 +103,7 @@ const TrackPlayer = {
   addEventListener: jest.fn(() => Promise.resolve()),
 };
 
+export const useActiveTrack = jest.fn((): Track | undefined => undefined);
 export const useProgress = TrackPlayer.useProgress;
 export const usePlaybackState = TrackPlayer.usePlaybackState;
 

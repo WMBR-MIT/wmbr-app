@@ -4,6 +4,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   Animated,
+  Easing,
   Platform,
 } from 'react-native';
 import Icon from '@components/Icon';
@@ -21,9 +22,28 @@ export default function PlayButton({
 }: PlayButtonProps) {
   const playbackState = usePlaybackState();
   const pulseAnim = useRef(new Animated.Value(1)).current;
-  const rotateAnim = useRef(new Animated.Value(0)).current;
+  const spinAnim = useRef(new Animated.Value(0)).current;
 
   const isPlaying = playbackState?.state === State.Playing;
+  const isBuffering = playbackState?.state === State.Buffering;
+
+  const spinInterpolation = spinAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
+
+  const startSpinAnimation = useCallback(() => {
+    spinAnim.setValue(0);
+
+    Animated.loop(
+      Animated.timing(spinAnim, {
+        toValue: 1,
+        duration: 3000,
+        easing: Easing.linear,
+        useNativeDriver: false,
+      }),
+    ).start();
+  }, [spinAnim]);
 
   const startPulseAnimation = useCallback(() => {
     Animated.loop(
@@ -42,25 +62,15 @@ export default function PlayButton({
     ).start();
   }, [pulseAnim]);
 
-  const startRotateAnimation = useCallback(() => {
-    Animated.loop(
-      Animated.timing(rotateAnim, {
-        toValue: 1,
-        duration: 10000,
-        useNativeDriver: true,
-      }),
-    ).start();
-  }, [rotateAnim]);
-
   const stopAnimations = useCallback(() => {
     pulseAnim.stopAnimation();
-    rotateAnim.stopAnimation();
+    spinAnim.stopAnimation();
     Animated.timing(pulseAnim, {
       toValue: 1,
       duration: 300,
       useNativeDriver: true,
     }).start();
-  }, [pulseAnim, rotateAnim]);
+  }, [pulseAnim, spinAnim]);
 
   /**
    * If we're playing, we either:
@@ -72,14 +82,18 @@ export default function PlayButton({
   const playbackButtonLabel = useMemo(() => {
     if (isPlaying) {
       if (isPlayingArchive) {
-        return 'Pause Button';
+        return 'Pause';
       } else {
-        return 'Stop Button';
+        return 'Stop';
       }
-    } else {
-      return 'Play Button';
     }
-  }, [isPlaying, isPlayingArchive]);
+
+    if (isBuffering) {
+      return 'Buffering';
+    }
+
+    return 'Play';
+  }, [isBuffering, isPlaying, isPlayingArchive]);
 
   const playbackIcon = useMemo(
     () =>
@@ -91,7 +105,7 @@ export default function PlayButton({
               android: 'pause',
             }}
             size={48}
-            color={CORE_COLORS.WMBR_GREEN}
+            color={CORE_COLORS.WHITE}
           />
         ) : (
           <Icon
@@ -100,37 +114,39 @@ export default function PlayButton({
               android: 'stop',
             }}
             size={48}
-            color={CORE_COLORS.WMBR_GREEN}
+            color={CORE_COLORS.WHITE}
           />
         )
       ) : (
         <Icon
           name={{
-            ios: 'play.fill',
-            android: 'play-arrow',
+            ios: isBuffering ? 'progress.indicator' : 'play.fill',
+            android: isBuffering ? 'refresh' : 'play-arrow',
           }}
           size={48}
           color={CORE_COLORS.WHITE}
+          style={
+            isBuffering ? { transform: [{ rotate: spinInterpolation }] } : {}
+          }
         />
       ),
-    [isPlaying, isPlayingArchive],
+    [isBuffering, isPlaying, isPlayingArchive, spinInterpolation],
   );
 
   useEffect(() => {
-    if (playbackState?.state === State.Playing) {
-      startPulseAnimation();
-      startRotateAnimation();
-    } else {
-      stopAnimations();
+    stopAnimations();
+
+    switch (playbackState?.state) {
+      case State.Playing:
+        startPulseAnimation();
+        break;
+      case State.Buffering:
+        startSpinAnimation();
+        break;
+      default:
+        break;
     }
-  }, [
-    playbackState,
-    rotateAnim,
-    pulseAnim,
-    startPulseAnimation,
-    startRotateAnimation,
-    stopAnimations,
-  ]);
+  }, [playbackState, startPulseAnimation, startSpinAnimation, stopAnimations]);
 
   return (
     <View style={styles.centerButton}>
@@ -165,20 +181,18 @@ const styles = StyleSheet.create({
     height: 280,
     borderRadius: 140,
     borderWidth: 2,
-    borderColor: CORE_COLORS.WMBR_GREEN,
+    borderColor: `${CORE_COLORS.WMBR_GREEN}44`,
     justifyContent: 'center',
     alignItems: 'center',
-    opacity: 0.3,
   },
   middleRing: {
     width: 240,
     height: 240,
     borderRadius: 120,
     borderWidth: 3,
-    borderColor: CORE_COLORS.WMBR_GREEN,
+    borderColor: `${CORE_COLORS.WMBR_GREEN}66`,
     justifyContent: 'center',
     alignItems: 'center',
-    opacity: 0.6,
   },
   playButton: {
     width: 180,
@@ -188,15 +202,10 @@ const styles = StyleSheet.create({
     backgroundColor: CORE_COLORS.WMBR_GREEN,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: CORE_COLORS.WMBR_GREEN,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.4,
-    shadowRadius: 16,
     elevation: 12,
   },
   playButtonActive: {
-    backgroundColor: CORE_COLORS.WHITE,
-    shadowColor: CORE_COLORS.WHITE,
+    backgroundColor: CORE_COLORS.WMBR_GREEN,
   },
   buttonContent: {
     width: '100%',

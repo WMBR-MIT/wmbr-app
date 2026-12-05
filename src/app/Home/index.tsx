@@ -7,6 +7,8 @@ import {
   TouchableOpacity,
   StyleSheet,
   StatusBar,
+  AppState,
+  useColorScheme,
 } from 'react-native';
 import {
   SafeAreaView,
@@ -14,12 +16,11 @@ import {
 } from 'react-native-safe-area-context';
 import TrackPlayer, {
   State,
+  useActiveTrack,
   usePlaybackState,
-  useProgress,
 } from 'react-native-track-player';
 import Icon from '@components/Icon';
 import { SKIP_INTERVAL, liveCapabilities } from '@utils/TrackPlayerUtils';
-import LinearGradient from 'react-native-linear-gradient';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SvgXml } from 'react-native-svg';
 import PlayButton from './PlayButton';
@@ -35,6 +36,7 @@ import { DEFAULT_NAME } from '@customTypes/Playlist';
 import { COLORS, CORE_COLORS } from '@utils/Colors';
 import { formatArchiveDate } from '@utils/DateTime';
 import { getUserAgent } from '@utils/UserAgent';
+import { useShowArtwork } from '@utils/ShowImages';
 
 import HomeNowPlaying from './HomeNowPlaying';
 import { ScheduleService } from '@services/ScheduleService';
@@ -42,8 +44,9 @@ import { ScheduleService } from '@services/ScheduleService';
 const streamUrl = 'https://wmbr.org:8002/hi';
 
 export default function HomeScreen() {
+  const [appState, setAppState] = useState(AppState.currentState);
   const playbackState = usePlaybackState();
-  const progress = useProgress();
+  const activeTrack = useActiveTrack();
   const insets = useSafeAreaInsets();
   const [currentShow, setCurrentShow] = useState(DEFAULT_NAME);
   const [, setSongHistory] = useState<Song[]>([]);
@@ -62,6 +65,7 @@ export default function HomeScreen() {
   const scheduleService = ScheduleService.getInstance();
 
   const isPlaying = playbackState?.state === State.Playing;
+  const isBuffering = playbackState?.state === State.Buffering;
 
   const navigation =
     useNavigation<NavigationProp<Record<WmbrRouteName, object | undefined>>>();
@@ -78,7 +82,7 @@ export default function HomeScreen() {
         await TrackPlayer.getPlaybackState();
         setIsPlayerInitialized(true);
         return;
-      } catch (e) {
+      } catch {
         // not initialized yet, proceed
       }
 
@@ -121,35 +125,68 @@ export default function HomeScreen() {
       },
     );
 
-    metadataService.startPolling(30000);
-
     // Subscribe to archive service
     const unsubscribeArchive =
       ArchiveService.getInstance().subscribe(setArchiveState);
 
     return () => {
-      MetadataService.getInstance().stopPolling();
       unsubscribeMetadata();
       unsubscribeSongs();
       unsubscribeArchive();
     };
   }, [setupPlayer]);
 
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', setAppState);
+    return () => subscription.remove();
+  }, []);
+
+  // Live playback changes refresh metadata even when foreground polling is already enabled.
+  useEffect(() => {
+    const isPlayingLive = isPlaying && activeTrack?.id === 'wmbr-stream';
+    // Live metadata is useful offscreen only while listening to the live stream.
+    const shouldPollMetadata = appState === 'active' || isPlayingLive;
+    const metadataService = MetadataService.getInstance();
+    if (shouldPollMetadata) {
+      // Starting a polling session also fetches fresh metadata immediately.
+      metadataService.startPolling();
+    } else {
+      metadataService.stopPolling();
+    }
+
+    return () => metadataService.stopPolling();
+  }, [appState, isPlaying, activeTrack?.id]);
+
+  const liveShowArtwork = useShowArtwork(currentShow);
+
   const liveMetadata = useMemo(() => {
+    const artworkMetadata = {
+      // Fall back to the generic WMBR cover when the show has no artwork of its own.
+      artwork: liveShowArtwork ?? require('@assets/cover.png'),
+    };
+
     if (showInfo?.currentSong && showInfo?.currentArtist) {
+      const titleWithHosts = currentShow
+        ? `${currentShow}${hosts ? ` with ${hosts}` : ''}`
+        : DEFAULT_NAME;
+
       return {
         title: `${showInfo.currentArtist} - ${showInfo.currentSong}`,
-        artist: `${currentShow || 'Live Radio'} | ${DEFAULT_NAME}`,
-        artwork: require('../../../assets/cover.png'),
+        artist: `${titleWithHosts || 'Live Radio'} | ${DEFAULT_NAME}`,
+        ...artworkMetadata,
       };
     }
 
+    const titleWithHosts = currentShow
+      ? `${currentShow}${hosts ? ` with ${hosts}` : ''}`
+      : DEFAULT_NAME;
+
     return {
-      title: currentShow || DEFAULT_NAME,
+      title: titleWithHosts || DEFAULT_NAME,
       artist: currentShow ? DEFAULT_NAME : 'Live Radio',
-      artwork: require('../../../assets/cover.png'),
+      ...artworkMetadata,
     };
-  }, [showInfo, currentShow]);
+  }, [hosts, showInfo, currentShow, liveShowArtwork]);
 
   // Separate useEffect for updating track metadata when show changes
   useEffect(() => {
@@ -165,9 +202,18 @@ export default function HomeScreen() {
       }
 
       try {
-        // Only update if we're not playing an archive
-        if (!archiveState.isPlayingArchive) {
-          await TrackPlayer.updateMetadataForTrack(0, liveMetadata);
+        // Only update if we're playing live
+        if (activeTrack?.id === 'wmbr-stream') {
+          const queue = await TrackPlayer.getQueue();
+          const liveTrackIndex = queue.findIndex(
+            track => track.id === 'wmbr-stream',
+          );
+          if (liveTrackIndex !== -1) {
+            await TrackPlayer.updateMetadataForTrack(
+              liveTrackIndex,
+              liveMetadata,
+            );
+          }
         }
       } catch (error) {
         debugError('Error updating track metadata:', error);
@@ -177,7 +223,7 @@ export default function HomeScreen() {
     updateLiveTrackMetadata();
   }, [
     liveMetadata,
-    archiveState.isPlayingArchive,
+    activeTrack?.id,
     isPlayerInitialized,
     playbackState?.state,
   ]);
@@ -189,6 +235,12 @@ export default function HomeScreen() {
     }
 
     try {
+      // If we're buffering, just stop
+      if (isBuffering) {
+        await TrackPlayer.stop();
+        return;
+      }
+
       const audioPreviewService = AudioPreviewService.getInstance();
       const previewState = audioPreviewService.getCurrentState();
 
@@ -226,6 +278,7 @@ export default function HomeScreen() {
     }
   }, [
     archiveState.isPlayingArchive,
+    isBuffering,
     isPlayerInitialized,
     isPlaying,
     liveMetadata,
@@ -241,18 +294,13 @@ export default function HomeScreen() {
     }
   }, [currentShow]);
 
-  const handleSkipBackward = useCallback(async () => {
-    const newPosition = Math.max(progress.position - SKIP_INTERVAL, 0);
-    await TrackPlayer.seekTo(newPosition);
-  }, [progress.position]);
+  const handleSkipBackward = async () => {
+    await TrackPlayer.seekBy(SKIP_INTERVAL * -1);
+  };
 
-  const handleSkipForward = useCallback(async () => {
-    const newPosition = Math.min(
-      progress.position + SKIP_INTERVAL,
-      progress.duration,
-    );
-    await TrackPlayer.seekTo(newPosition);
-  }, [progress.position, progress.duration]);
+  const handleSkipForward = async () => {
+    await TrackPlayer.seekBy(SKIP_INTERVAL);
+  };
 
   const handleOpenShowDetails = useCallback(async () => {
     const show = archiveState.currentShow;
@@ -281,32 +329,26 @@ export default function HomeScreen() {
     navigation,
   ]);
 
+  const colorScheme = useColorScheme();
+
   if (showSplash) return <SplashScreen onAnimationEnd={handleSplashEnd} />;
+
+  const statusBarColor =
+    colorScheme === 'dark' ? CORE_COLORS.BLACK : CORE_COLORS.WHITE;
 
   return (
     <GestureHandlerRootView style={styles.container}>
       <StatusBar
-        barStyle="light-content"
-        backgroundColor={
-          isPlaying ? CORE_COLORS.WMBR_GREEN : COLORS.BACKGROUND.PRIMARY
-        }
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={isPlaying ? CORE_COLORS.WMBR_GREEN : statusBarColor}
         translucent={false}
       />
-      <LinearGradient
-        colors={
-          isPlaying
-            ? [CORE_COLORS.WMBR_GREEN, '#006B31', CORE_COLORS.WMBR_GREEN]
-            : [COLORS.BACKGROUND.SECONDARY, COLORS.BACKGROUND.PRIMARY]
-        }
-        style={styles.fullScreenGradient}
-      >
+      <View style={styles.fullScreenGradient}>
         <SafeAreaView style={styles.safeContainer}>
           <View style={styles.content}>
             <View style={styles.logoContainer}>
               <SvgXml
-                xml={getWMBRLogoSVG(
-                  isPlaying ? '#000000' : CORE_COLORS.WMBR_GREEN,
-                )}
+                xml={getWMBRLogoSVG(CORE_COLORS.WMBR_GREEN)}
                 width={80}
                 height={17}
               />
@@ -349,7 +391,7 @@ export default function HomeScreen() {
               {archiveState.isPlayingArchive && (
                 <TouchableOpacity
                   style={styles.skipButton}
-                  onPress={handleSkipBackward}
+                  onPress={async () => await handleSkipBackward()}
                   activeOpacity={0.7}
                   accessibilityLabel={`Skip backward ${SKIP_INTERVAL} seconds`}
                 >
@@ -370,7 +412,7 @@ export default function HomeScreen() {
               {archiveState.isPlayingArchive && (
                 <TouchableOpacity
                   style={styles.skipButton}
-                  onPress={handleSkipForward}
+                  onPress={async () => await handleSkipForward()}
                   activeOpacity={0.7}
                   accessibilityLabel={`Skip forward ${SKIP_INTERVAL} seconds`}
                 >
@@ -387,13 +429,7 @@ export default function HomeScreen() {
             </View>
             <View style={styles.bottomInfo}>
               {!archiveState.isPlayingArchive && showDescription && (
-                <Text
-                  style={[
-                    styles.showDescription,
-                    isPlaying && styles.showDescriptionActive,
-                  ]}
-                  numberOfLines={3}
-                >
+                <Text style={styles.showDescription} numberOfLines={3}>
                   {showDescription}
                 </Text>
               )}
@@ -422,7 +458,7 @@ export default function HomeScreen() {
             <View style={bottomSpacerStyle} />
           </View>
         </SafeAreaView>
-      </LinearGradient>
+      </View>
     </GestureHandlerRootView>
   );
 }
@@ -453,23 +489,22 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 8,
   },
-  archiveInfoActive: { color: COLORS.TEXT.ACTIVE },
+  archiveInfoActive: { color: COLORS.TEXT.SECONDARY },
   hosts: {
     fontSize: 16,
     color: COLORS.TEXT.SECONDARY,
     textAlign: 'center',
     marginBottom: 8,
   },
-  hostsActive: { color: COLORS.TEXT.ACTIVE },
+  hostsActive: { color: COLORS.TEXT.SECONDARY },
   bottomInfo: { alignItems: 'center', paddingHorizontal: 20, marginTop: 20 },
   showDescription: {
     fontSize: 12,
-    color: COLORS.TEXT.SECONDARY,
+    color: COLORS.TEXT.PRIMARY,
     textAlign: 'center',
     marginBottom: 12,
     lineHeight: 16,
   },
-  showDescriptionActive: { color: COLORS.TEXT.ACTIVE },
   liveButton: {
     marginTop: 16,
     paddingHorizontal: 20,

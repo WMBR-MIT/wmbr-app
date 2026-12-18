@@ -15,6 +15,12 @@ describe('normalizeShowName', () => {
   test('drops the rebroadcast suffix so rebroadcasts share the original art', () => {
     expect(normalizeShowName('Sewersounds (rebroadcast)')).toBe('sewersounds');
   });
+
+  test('drops a rebroadcast suffix that includes the original air date', () => {
+    expect(
+      normalizeShowName('Breakfast of Champions (rebroadcast of Nov 4, 2026)'),
+    ).toBe('breakfast-of-champions');
+  });
 });
 
 describe('getShowImage', () => {

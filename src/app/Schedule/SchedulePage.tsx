@@ -34,6 +34,30 @@ type ScheduleSectionItem = ScheduleShow & {
   sectionDate: number;
 };
 
+const getShowFrequency = (show: ScheduleShow): string => {
+  // Interpret alternates field with user-friendly terms
+  switch (show.alternates) {
+    case 0:
+      // Every week
+      return show.day === 7 ? 'Weekdays' : 'Weekly';
+    case 1:
+    case 2:
+      // Every other week (alternating weeks)
+      return show.day === 7
+        ? 'Weekdays (Every Other Week)'
+        : 'Every Other Week';
+    case 5:
+    case 6:
+    case 7:
+    case 8:
+      // Once a month (one specific week out of 4)
+      return show.day === 7 ? 'Weekdays (Once a Month)' : 'Once a Month';
+    default:
+      // Fallback
+      return show.day === 7 ? 'Weekdays' : 'Weekly';
+  }
+};
+
 export default function SchedulePage() {
   const navigation =
     useNavigation<NavigationProp<Record<WmbrRouteName, object | undefined>>>();
@@ -95,76 +119,39 @@ export default function SchedulePage() {
     fetchSchedule();
   }, [fetchSchedule]);
 
-  const handleShowPress = async (scheduleShow: ScheduleShow) => {
-    try {
-      // fetch show cache (xml only)
-      await recentlyPlayedService.fetchShowsCacheOnly();
+  const handleShowPress = useCallback(
+    async (scheduleShow: ScheduleShow) => {
+      try {
+        // fetch show cache (xml only)
+        await recentlyPlayedService.fetchShowsCacheOnly();
 
-      // find the show from the cache
-      const show = recentlyPlayedService.getShowByName(scheduleShow.name);
+        // find the show from the cache
+        const show = recentlyPlayedService.getShowByName(scheduleShow.name);
 
-      if (show && show.archives.length > 0) {
-        navigation.navigate('ShowDetails' as WmbrRouteName, {
-          show,
-          scheduleShow,
-        });
-      } else {
-        // If no archives found, show info message
+        if (show && show.archives.length > 0) {
+          navigation.navigate('ShowDetails' as WmbrRouteName, {
+            show,
+            scheduleShow,
+          });
+        } else {
+          // If no archives found, show info message
+          Alert.alert(
+            scheduleShow.name,
+            `No archived episodes found for "${scheduleShow.name}". This show may not have been archived yet or may use a different name in the archive system.`,
+            [{ text: 'OK' }],
+          );
+        }
+      } catch (err) {
+        debugError('Error fetching show archives:', err);
         Alert.alert(
-          scheduleShow.name,
-          `No archived episodes found for "${scheduleShow.name}". This show may not have been archived yet or may use a different name in the archive system.`,
+          'Error',
+          'Unable to fetch archive data. Please try again later.',
           [{ text: 'OK' }],
         );
       }
-    } catch (err) {
-      debugError('Error fetching show archives:', err);
-      Alert.alert(
-        'Error',
-        'Unable to fetch archive data. Please try again later.',
-        [{ text: 'OK' }],
-      );
-    }
-  };
-
-  const isCurrentShowForDay = (
-    show: ScheduleShow,
-    dayName: string,
-  ): boolean => {
-    if (!currentShowTitle) return false;
-
-    // Match by name (case insensitive)
-    const isNameMatch =
-      show.name.trim().toLowerCase() === currentShowTitle.trim().toLowerCase();
-    if (!isNameMatch) return false;
-
-    // The service puts weekday shows only in their matching calendar sections.
-    // Highlight a matching show only in today's section.
-    return dayName === currentDayName;
-  };
-
-  const getShowFrequency = (show: ScheduleShow): string => {
-    // Interpret alternates field with user-friendly terms
-    switch (show.alternates) {
-      case 0:
-        // Every week
-        return show.day === 7 ? 'Weekdays' : 'Weekly';
-      case 1:
-      case 2:
-        // Every other week (alternating weeks)
-        return show.day === 7
-          ? 'Weekdays (Every Other Week)'
-          : 'Every Other Week';
-      case 5:
-      case 6:
-      case 7:
-      case 8:
-        // Once a month (one specific week out of 4)
-        return show.day === 7 ? 'Weekdays (Once a Month)' : 'Once a Month';
-      default:
-        // Fallback
-        return show.day === 7 ? 'Weekdays' : 'Weekly';
-    }
-  };
+    },
+    [navigation, recentlyPlayedService],
+  );
 
   const filteredShows = useMemo(() => {
     if (!schedule) return [];
@@ -193,6 +180,23 @@ export default function SchedulePage() {
 
   const currentDayName = dayNames[scheduleDays[0]?.date.getUTCDay()];
 
+  const isCurrentShowForDay = useCallback(
+    (show: ScheduleShow, dayName: string): boolean => {
+      if (!currentShowTitle) return false;
+
+      // Match by name (case insensitive)
+      const isNameMatch =
+        show.name.trim().toLowerCase() ===
+        currentShowTitle.trim().toLowerCase();
+      if (!isNameMatch) return false;
+
+      // The service puts weekday shows only in their matching calendar sections.
+      // Highlight a matching show only in today's section.
+      return dayName === currentDayName;
+    },
+    [currentDayName, currentShowTitle],
+  );
+
   const scheduleViewData: SectionListData<ScheduleSectionItem>[] = scheduleDays
     .map(({ date, shows }) => {
       const dayName = dayNames[date.getUTCDay()];
@@ -213,108 +217,107 @@ export default function SchedulePage() {
     [scheduleViewData],
   );
 
-  const renderShow = ({
-    item,
-    section,
-  }: SectionListRenderItemInfo<ScheduleSectionItem>) => {
-    const isCurrent = isCurrentShowForDay(item, section.title);
-    const nextAirDate = scheduleService.getNextAirDate(
-      item,
-      new Date(item.sectionDate),
-    );
+  const renderShow = useCallback(
+    ({ item, section }: SectionListRenderItemInfo<ScheduleSectionItem>) => {
+      const isCurrent = isCurrentShowForDay(item, section.title);
+      const nextAirDate = scheduleService.getNextAirDate(
+        item,
+        new Date(item.sectionDate),
+      );
 
-    // Only mute and annotate shows that skip this section's date.
-    const isInactive =
-      nextAirDate !== null && nextAirDate.getTime() !== item.sectionDate;
-    const nextAirDateText = isInactive ? formatNextAirDate(nextAirDate) : '';
+      // Only mute and annotate shows that skip this section's date.
+      const isInactive =
+        nextAirDate !== null && nextAirDate.getTime() !== item.sectionDate;
+      const nextAirDateText = isInactive ? formatNextAirDate(nextAirDate) : '';
 
-    return (
-      <TouchableOpacity
-        style={[styles.showItem, isCurrent && styles.currentShowItem]}
-        onPress={() => handleShowPress(item)}
-        activeOpacity={0.7}
-      >
-        <View style={styles.showContent}>
-          <View style={styles.showMainInfo}>
+      return (
+        <TouchableOpacity
+          style={[styles.showItem, isCurrent && styles.currentShowItem]}
+          onPress={() => handleShowPress(item)}
+          activeOpacity={0.7}
+        >
+          <View style={styles.showContent}>
+            <View style={styles.showMainInfo}>
+              <Text
+                style={[
+                  styles.showName,
+                  isCurrent && styles.currentShowName,
+                  isInactive && styles.inactiveShowLabel,
+                ]}
+                numberOfLines={1}
+              >
+                {item.name}
+                {isCurrent && ' ● LIVE'}
+              </Text>
+              <Text
+                style={[styles.showTime, isCurrent && styles.currentShowTime]}
+              >
+                {scheduleService.formatTime(item.time_str)}
+              </Text>
+            </View>
+
+            {item.hosts && (
+              <Text
+                style={[
+                  styles.showHosts,
+                  isCurrent && styles.currentShowHosts,
+                  isInactive && styles.inactiveShowLabel,
+                ]}
+                numberOfLines={1}
+              >
+                with {item.hosts}
+              </Text>
+            )}
+
             <Text
               style={[
-                styles.showName,
-                isCurrent && styles.currentShowName,
-                isInactive && styles.inactiveShowLabel,
+                styles.showFrequency,
+                isCurrent && styles.currentShowFrequency,
               ]}
-              numberOfLines={1}
             >
-              {item.name}
-              {isCurrent && ' ● LIVE'}
+              {getShowFrequency(item)}
+              {nextAirDateText}
             </Text>
-            <Text
-              style={[styles.showTime, isCurrent && styles.currentShowTime]}
-            >
-              {scheduleService.formatTime(item.time_str)}
-            </Text>
+
+            {item.description && (
+              <Text
+                style={[
+                  styles.showDescription,
+                  isCurrent && styles.currentShowDescription,
+                ]}
+                numberOfLines={2}
+              >
+                {item.description}
+              </Text>
+            )}
           </View>
 
-          {item.hosts && (
-            <Text
-              style={[
-                styles.showHosts,
-                isCurrent && styles.currentShowHosts,
-                isInactive && styles.inactiveShowLabel,
-              ]}
-              numberOfLines={1}
-            >
-              with {item.hosts}
-            </Text>
-          )}
+          <Icon
+            name={{
+              ios: 'chevron.right',
+              android: 'chevron-right',
+            }}
+            size={20}
+            color={isCurrent ? CORE_COLORS.WMBR_GREEN : COLORS.TEXT.TERTIARY}
+          />
+        </TouchableOpacity>
+      );
+    },
+    [handleShowPress, isCurrentShowForDay, scheduleService],
+  );
 
-          <Text
-            style={[
-              styles.showFrequency,
-              isCurrent && styles.currentShowFrequency,
-            ]}
-          >
-            {getShowFrequency(item)}
-            {nextAirDateText}
-          </Text>
-
-          {item.description && (
-            <Text
-              style={[
-                styles.showDescription,
-                isCurrent && styles.currentShowDescription,
-              ]}
-              numberOfLines={2}
-            >
-              {item.description}
-            </Text>
-          )}
-        </View>
-
-        <Icon
-          name={{
-            ios: 'chevron.right',
-            android: 'chevron-right',
-          }}
-          size={20}
-          color={isCurrent ? CORE_COLORS.WMBR_GREEN : COLORS.TEXT.TERTIARY}
-        />
-      </TouchableOpacity>
-    );
-  };
-
-  const renderSectionHeader = ({
-    section,
-  }: {
-    section: SectionListData<ScheduleSectionItem>;
-  }) => (
-    <View
-      style={[
-        styles.daySection,
-        section.title === firstSectionTitle && styles.firstDaySection,
-      ]}
-    >
-      <Text style={styles.dayHeader}>{section.title}</Text>
-    </View>
+  const renderSectionHeader = useCallback(
+    ({ section }: { section: SectionListData<ScheduleSectionItem> }) => (
+      <View
+        style={[
+          styles.daySection,
+          section.title === firstSectionTitle && styles.firstDaySection,
+        ]}
+      >
+        <Text style={styles.dayHeader}>{section.title}</Text>
+      </View>
+    ),
+    [firstSectionTitle],
   );
 
   const colorScheme = useColorScheme();

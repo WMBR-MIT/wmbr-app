@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View, StyleSheet, StatusBar } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -95,8 +95,6 @@ export default function SplashScreen({ onAnimationEnd }: SplashScreenProps) {
 
   return (
     <Animated.View style={[styles.container, containerAnimatedStyle]}>
-      <StatusBar backgroundColor="#000000" translucent={false} />
-
       <LinearGradient
         colors={[CORE_COLORS.BLACK, CORE_COLORS.GRAY_950]}
         style={styles.gradient}

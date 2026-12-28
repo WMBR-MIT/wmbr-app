@@ -12,7 +12,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  StatusBar,
 } from 'react-native';
 import Icon from '@components/Icon';
 import { debugError } from '@utils/Debug';
@@ -28,7 +27,6 @@ import {
   formatShowTime,
 } from '@utils/DateTime';
 import { COLORS } from '@utils/Colors';
-import { generateGradientColors } from '@utils/GradientColors';
 import { ScheduleShow } from '@customTypes/Schedule';
 import PlaybackSlider from '@components/PlaybackSlider';
 import { ShowDetailsTimestamp } from './ShowDetails/Timestamp';
@@ -70,12 +68,6 @@ export default function ShowDetailsPage() {
 
     return unsubscribe;
   }, [archiveService]);
-
-  // Since we're now conditionally rendered, show will always exist
-  const [gradientStart] = useMemo(
-    () => generateGradientColors(show.name),
-    [show.name],
-  );
 
   const archives = useMemo(() => show.archives || [], [show.archives]);
 
@@ -122,8 +114,6 @@ export default function ShowDetailsPage() {
 
   return (
     <>
-      <StatusBar backgroundColor={gradientStart} />
-
       <View style={styles.gradient}>
         <ScrollView>
           <View style={[{ paddingTop: headerHeight }]}>

@@ -7,11 +7,9 @@ import {
   SectionList,
   SectionListRenderItemInfo,
   SectionListData,
-  StatusBar,
   ActivityIndicator,
   TextInputChangeEvent,
   Alert,
-  useColorScheme,
 } from 'react-native';
 import Icon from '@components/Icon';
 import { debugLog, debugError } from '@utils/Debug';
@@ -317,18 +315,8 @@ export default function SchedulePage() {
     </View>
   );
 
-  const colorScheme = useColorScheme();
-
-  const statusBarColor =
-    colorScheme === 'dark' ? CORE_COLORS.BLACK : CORE_COLORS.WHITE;
-
   return (
     <>
-      <StatusBar
-        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-        backgroundColor={statusBarColor}
-      />
-
       <View style={styles.gradient}>
         <View style={[styles.contentWrapper, { paddingTop: headerHeight }]}>
           {loading ? (

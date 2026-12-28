@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  StatusBar,
   ActivityIndicator,
   Alert,
 } from 'react-native';
@@ -24,7 +23,6 @@ import { ArchiveService } from '@services/ArchiveService';
 import { formatTime } from '@utils/DateTime';
 import { COLORS } from '@utils/Colors';
 import { SKIP_INTERVAL } from '@utils/TrackPlayerUtils';
-import { generateGradientColors } from '@utils/GradientColors';
 import { ShowImage } from '@components/ShowImage';
 import { ArchivedShowProgress } from './ArchivedShow/ArchivedShowProgress';
 
@@ -82,8 +80,6 @@ export default function ArchivedShowView() {
 
     return unsubscribe;
   }, [archive.url, archiveService]);
-
-  const [gradientStart] = generateGradientColors(show.name);
 
   const handlePlayPause = async () => {
     try {
@@ -155,8 +151,6 @@ export default function ArchivedShowView() {
 
   return (
     <>
-      <StatusBar backgroundColor={gradientStart} />
-
       <View style={styles.gradient}>
         <ScrollView>
           <View style={[{ paddingTop: headerHeight }]}>

@@ -6,9 +6,7 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  StatusBar,
   AppState,
-  useColorScheme,
 } from 'react-native';
 import {
   SafeAreaView,
@@ -329,20 +327,10 @@ export default function HomeScreen() {
     navigation,
   ]);
 
-  const colorScheme = useColorScheme();
-
   if (showSplash) return <SplashScreen onAnimationEnd={handleSplashEnd} />;
-
-  const statusBarColor =
-    colorScheme === 'dark' ? CORE_COLORS.BLACK : CORE_COLORS.WHITE;
 
   return (
     <GestureHandlerRootView style={styles.container}>
-      <StatusBar
-        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-        backgroundColor={isPlaying ? CORE_COLORS.WMBR_GREEN : statusBarColor}
-        translucent={false}
-      />
       <View style={styles.fullScreenGradient}>
         <SafeAreaView style={styles.safeContainer}>
           <View style={styles.content}>
